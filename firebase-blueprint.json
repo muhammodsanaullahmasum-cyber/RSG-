@@ -1,0 +1,475 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Google user profile and optional linked RSG member ID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in Google user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google profile."
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email address."
+        },
+        "linkedMemberId": {
+          "type": "string",
+          "description": "Currently linked RSG member ID on this device."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Explicitly authorized Firebase Admin UID registry entry.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "description": "Authorized admin Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "Authorized admin email."
+        },
+        "grantedByUid": {
+          "type": "string",
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "adminUid",
+        "grantedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GroupWorkspace": {
+      "title": "GroupWorkspace",
+      "description": "Shared RSG organization workspace settings and sync metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the workspace creator."
+        },
+        "groupName": {
+          "type": "string",
+          "description": "Organization display name."
+        },
+        "joinCode": {
+          "type": "string",
+          "description": "Shared RSG workspace membership join code."
+        },
+        "syncTimestamp": {
+          "type": "integer",
+          "description": "Monotonic sync version timestamp in epoch milliseconds."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the admin who made the latest update."
+        },
+        "sharedSettings": {
+          "type": "object",
+          "description": "Organization-wide settings and dynamic role permissions map."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerId",
+        "groupName",
+        "joinCode",
+        "syncTimestamp",
+        "updatedByUid",
+        "sharedSettings",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GroupMembership": {
+      "title": "GroupMembership",
+      "description": "Per-user RSG workspace membership record gating read and admin write access.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member device."
+        },
+        "groupId": {
+          "type": "string",
+          "description": "Workspace ID."
+        },
+        "joinCode": {
+          "type": "string",
+          "description": "Group join verification code."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["MEMBER", "ADMIN"],
+          "description": "Workspace role ('MEMBER' on self-join; 'ADMIN' granted by group admin)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email."
+        },
+        "linkedMemberId": {
+          "type": "string",
+          "description": "Linked RSG internal member ID (e.g. RSG-003)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when joined (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "groupId",
+        "joinCode",
+        "role",
+        "displayName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncDomain": {
+      "title": "SyncDomain",
+      "description": "Real-time synchronized entity domain map (members, funds, investments, cash, expenses, notices, documents, audit_logs, and livestock lv_* domains).",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "description": "Parent workspace ID."
+        },
+        "domainType": {
+          "type": "string",
+          "enum": [
+            "members",
+            "funds",
+            "investments",
+            "cash",
+            "expenses",
+            "notices",
+            "documents",
+            "audit_logs",
+            "lv_caretakers",
+            "lv_animals",
+            "lv_agreements",
+            "lv_health",
+            "lv_expenses",
+            "lv_sales",
+            "lv_distributions",
+            "lv_history"
+          ],
+          "description": "Entity domain identifier matching the document ID."
+        },
+        "records": {
+          "type": "object",
+          "description": "Map of stable record IDs to native entity field maps."
+        },
+        "syncTimestamp": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the latest domain update."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the admin who updated this domain."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "groupId",
+        "domainType",
+        "records",
+        "syncTimestamp",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GroupDocumentBinary": {
+      "title": "GroupDocumentBinary",
+      "description": "Individual PDF base64 attachment document synced per group document code.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "description": "Parent workspace ID."
+        },
+        "documentCode": {
+          "type": "string",
+          "description": "Document code matching the document ID."
+        },
+        "pdfBase64": {
+          "type": "string",
+          "description": "Base64 encoded PDF payload."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the admin who uploaded or updated the PDF."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "groupId",
+        "documentCode",
+        "pdfBase64",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberPresence": {
+      "title": "MemberPresence",
+      "description": "Real-time member online/offline status, Firebase UID mapping, and typing indicator.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "firebaseUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "role": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenMillis": { "type": "integer" },
+        "typingInConversationId": { "type": "string" },
+        "activeCallId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "firebaseUid", "memberName", "role", "isOnline", "lastSeenMillis", "createdAt", "updatedAt"]
+    },
+    "ChatConversation": {
+      "title": "ChatConversation",
+      "description": "Private 1-on-1 or Group chat metadata.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "title": { "type": "string" },
+        "isGroup": { "type": "boolean" },
+        "participantMemberIds": { "type": "array", "items": { "type": "string" } },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "adminMemberId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageTime": { "type": "integer" },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "title", "isGroup", "participantMemberIds", "participantUids", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time chat message with reply, forward, edit, delete, delivery receipts, and attachments.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "participantMemberIds": { "type": "array", "items": { "type": "string" } },
+        "senderId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "attachmentType": { "type": "string", "enum": ["NONE", "IMAGE", "PDF", "VOICE"] },
+        "attachmentName": { "type": "string" },
+        "attachmentUri": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToText": { "type": "string" },
+        "forwardedFrom": { "type": "string" },
+        "deliveredToMemberIds": { "type": "array", "items": { "type": "string" } },
+        "seenByMemberIds": { "type": "array", "items": { "type": "string" } },
+        "isEdited": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "clientTimestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "conversationId", "participantUids", "senderId", "senderUid", "senderName", "createdAt", "updatedAt"]
+    },
+    "WebRtcCall": {
+      "title": "WebRtcCall",
+      "description": "1-on-1 Audio/Video WebRTC call signaling and persisted call history.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "callerMemberId": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "callerName": { "type": "string" },
+        "receiverMemberId": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "state": { "type": "string", "enum": ["CALLING", "RINGING", "ACCEPTED", "REJECTED", "MISSED", "ENDED", "FAILED"] },
+        "sdpOffer": { "type": "string" },
+        "sdpAnswer": { "type": "string" },
+        "startedAtMillis": { "type": "integer" },
+        "connectedAtMillis": { "type": "integer" },
+        "endedAtMillis": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callId", "callerUid", "receiverUid", "participantUids", "callType", "state", "createdAt", "updatedAt"]
+    },
+    "MeetingRoom": {
+      "title": "MeetingRoom",
+      "description": "Scheduled or instant RSG group video meeting with password protection and host roles.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string" },
+        "title": { "type": "string" },
+        "agenda": { "type": "string" },
+        "organizerId": { "type": "string" },
+        "organizerUid": { "type": "string" },
+        "organizerName": { "type": "string" },
+        "password": { "type": "string" },
+        "isInstant": { "type": "boolean" },
+        "scheduledStartTime": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"] },
+        "coHostMemberIds": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["meetingId", "title", "organizerId", "organizerUid", "status", "createdAt", "updatedAt"]
+    },
+    "CommunicationNotification": {
+      "title": "CommunicationNotification",
+      "description": "Cross-device notification entry for messages, missed calls, and meetings.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string" },
+        "recipientMemberId": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "senderMemberId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "clientTimestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "recipientMemberId", "senderUid", "title", "message", "type", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user private Google sign-in profile."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Authorized admin UID registry."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/GroupWorkspace" },
+      "description": "Shared RSG workspace settings and metadata."
+    },
+    "/groups/{groupId}/memberships/{memberUid}": {
+      "schema": { "$ref": "#/entities/GroupMembership" },
+      "description": "Workspace device memberships."
+    },
+    "/groups/{groupId}/sync_state/{domainId}": {
+      "schema": { "$ref": "#/entities/SyncDomain" },
+      "description": "Domain-partitioned real-time synced RSG records."
+    },
+    "/groups/{groupId}/doc_files/{docCode}": {
+      "schema": { "$ref": "#/entities/GroupDocumentBinary" },
+      "description": "Individual PDF binary payloads for Group Documents."
+    },
+    "/groups/{groupId}/presence/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberPresence" },
+      "description": "Member real-time online status, Firebase UID mapping, and typing indicator."
+    },
+    "/groups/{groupId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ChatConversation" },
+      "description": "Private 1-on-1 and Group chat rooms."
+    },
+    "/groups/{groupId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a conversation."
+    },
+    "/groups/{groupId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/WebRtcCall" },
+      "description": "WebRTC 1-on-1 audio/video call state & signaling."
+    },
+    "/groups/{groupId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingRoom" },
+      "description": "RSG Group Video Meetings & Conferences."
+    },
+    "/groups/{groupId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/CommunicationNotification" },
+      "description": "Cross-device communication notifications."
+    }
+  }
+}

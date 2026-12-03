@@ -1,0 +1,6 @@
+{
+  "name": "RSG Business Manager",
+  "description": "Mobile-first business and group management system for Rising Star Group (RSG) with role-based access, member management, fund, cash, expenses, transactions, reports, and notices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

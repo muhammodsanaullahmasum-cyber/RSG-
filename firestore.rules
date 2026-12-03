@@ -1,0 +1,1131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'muhammodsanaullahmasum@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isGroupOwner(groupId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/groups/$(groupId)) &&
+             get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid));
+    }
+
+    function isLinkedRsgEmailAdmin(groupId) {
+      let memRef = /databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid);
+      let membersRef = /databases/$(database)/documents/groups/$(groupId)/sync_state/members;
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() >= 3 &&
+             exists(memRef) &&
+             exists(membersRef) &&
+             ('linkedMemberId' in get(memRef).data) &&
+             get(memRef).data.linkedMemberId is string &&
+             get(memRef).data.linkedMemberId.size() >= 1 &&
+             ('records' in get(membersRef).data) &&
+             (get(memRef).data.linkedMemberId in get(membersRef).data.records) &&
+             get(membersRef).data.records[get(memRef).data.linkedMemberId] is map &&
+             get(membersRef).data.records[get(memRef).data.linkedMemberId].get('status', '') == 'ACTIVE' &&
+             get(membersRef).data.records[get(memRef).data.linkedMemberId].get('role', '') in ['SUPER_ADMIN', 'MEMBER_ADMIN', 'FINANCE_ADMIN'] &&
+             get(membersRef).data.records[get(memRef).data.linkedMemberId].get('email', '').lower() == request.auth.token.email.lower();
+    }
+
+    function isGroupAdmin(groupId) {
+      return isAdmin() ||
+             isGroupOwner(groupId) ||
+             (isGroupMember(groupId) &&
+              get(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)).data.role == 'ADMIN') ||
+             isLinkedRsgEmailAdmin(groupId);
+    }
+
+    function hasLinkedMemberId(groupId) {
+      let memData = get(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)).data;
+      return isGroupMember(groupId) &&
+             ('linkedMemberId' in memData) &&
+             memData.linkedMemberId is string &&
+             memData.linkedMemberId.size() >= 1;
+    }
+
+    function myLinkedMemberId(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)).data.linkedMemberId;
+    }
+
+    function isSelfMemberRecordValid(groupId) {
+      let memData = get(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)).data;
+      let selfKey = memData.linkedMemberId;
+      return ('linkedMemberId' in memData) &&
+             memData.linkedMemberId is string &&
+             memData.linkedMemberId.size() >= 1 &&
+             selfKey in existing().records &&
+             selfKey in incoming().records &&
+             incoming().records.diff(existing().records).affectedKeys().hasOnly([selfKey]) &&
+             incoming().records[selfKey] is map &&
+             incoming().records[selfKey].memberId == existing().records[selfKey].memberId &&
+             incoming().records[selfKey].role == existing().records[selfKey].role &&
+             incoming().records[selfKey].status == existing().records[selfKey].status &&
+             (
+               incoming().records[selfKey].get('email', '') == existing().records[selfKey].get('email', '') ||
+               (
+                 request.auth.token.email_verified == true &&
+                 ('email' in request.auth.token) &&
+                 request.auth.token.email is string &&
+                 incoming().records[selfKey].get('email', '').lower() == request.auth.token.email.lower() &&
+                 (
+                   existing().records[selfKey].role == 'MEMBER' ||
+                   (
+                     existing().records[selfKey].role in ['MEMBER_ADMIN', 'FINANCE_ADMIN'] &&
+                     (
+                       existing().records[selfKey].get('email', '') == '' ||
+                       existing().records[selfKey].get('email', '').lower().matches('.*@risingstargroup\\.org$')
+                     )
+                   )
+                 )
+               )
+             ) &&
+             incoming().records[selfKey].get('customModulesCsv', '') == existing().records[selfKey].get('customModulesCsv', '') &&
+             incoming().records[selfKey].get('canManageMembersOverride', null) == existing().records[selfKey].get('canManageMembersOverride', null) &&
+             incoming().records[selfKey].get('canManageFinanceOverride', null) == existing().records[selfKey].get('canManageFinanceOverride', null) &&
+             incoming().records[selfKey].get('canManageNoticesOverride', null) == existing().records[selfKey].get('canManageNoticesOverride', null) &&
+             incoming().records[selfKey].get('canViewAuditLogOverride', null) == existing().records[selfKey].get('canViewAuditLogOverride', null) &&
+             (!('photoPath' in incoming().records[selfKey]) || (incoming().records[selfKey].photoPath is string && incoming().records[selfKey].photoPath.size() <= 100000));
+    }
+
+    function isSelfMemberProfileUpdate(groupId, domainId) {
+      return domainId == 'members' &&
+             isGroupMember(groupId) &&
+             isSelfMemberRecordValid(groupId);
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('linkedMemberId' in data) || (data.linkedMemberId is string && data.linkedMemberId.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminEntry(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             data.grantedByUid is string && data.grantedByUid.size() >= 1 && data.grantedByUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedSettings(s) {
+      return s is map &&
+             s.keys().hasAll([
+               'noticeMarqueeEnabled', 'currencySymbol', 'loginProtectionEnabled',
+               'maxLoginAttempts', 'sessionLockEnabled', 'highGlowMode',
+               'memberAdminModulesCsv', 'financeAdminModulesCsv', 'memberModulesCsv',
+               'memberAdminCanManageMembers', 'memberAdminCanManageFinance', 'memberAdminCanManageNotices',
+               'financeAdminCanManageMembers', 'financeAdminCanManageFinance', 'financeAdminCanManageNotices',
+               'memberCanManageMembers', 'memberCanManageFinance', 'memberCanManageNotices'
+             ]) &&
+             s.keys().hasOnly([
+               'noticeMarqueeEnabled', 'currencySymbol', 'loginProtectionEnabled',
+               'maxLoginAttempts', 'sessionLockEnabled', 'highGlowMode',
+               'memberAdminModulesCsv', 'financeAdminModulesCsv', 'memberModulesCsv',
+               'memberAdminCanManageMembers', 'memberAdminCanManageFinance', 'memberAdminCanManageNotices',
+               'financeAdminCanManageMembers', 'financeAdminCanManageFinance', 'financeAdminCanManageNotices',
+               'memberCanManageMembers', 'memberCanManageFinance', 'memberCanManageNotices'
+             ]) &&
+             s.noticeMarqueeEnabled is bool &&
+             s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 8 &&
+             s.loginProtectionEnabled is bool &&
+             s.maxLoginAttempts is int && s.maxLoginAttempts >= 1 && s.maxLoginAttempts <= 20 &&
+             s.sessionLockEnabled is bool &&
+             s.highGlowMode is bool &&
+             s.memberAdminModulesCsv is string && s.memberAdminModulesCsv.size() <= 500 &&
+             s.financeAdminModulesCsv is string && s.financeAdminModulesCsv.size() <= 500 &&
+             s.memberModulesCsv is string && s.memberModulesCsv.size() <= 500 &&
+             s.memberAdminCanManageMembers is bool &&
+             s.memberAdminCanManageFinance is bool &&
+             s.memberAdminCanManageNotices is bool &&
+             s.financeAdminCanManageMembers is bool &&
+             s.financeAdminCanManageFinance is bool &&
+             s.financeAdminCanManageNotices is bool &&
+             s.memberCanManageMembers is bool &&
+             s.memberCanManageFinance is bool &&
+             s.memberCanManageNotices is bool;
+    }
+
+    function isValidGroupWorkspace(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 120 &&
+             data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 32 &&
+             data.syncTimestamp is int && data.syncTimestamp >= 0 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             isValidSharedSettings(data.sharedSettings) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGroupMembership(data, groupId, memberUid) {
+      return data.userId is string && data.userId == memberUid &&
+             data.groupId is string && data.groupId == groupId &&
+             data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 32 &&
+             data.role is string && (data.role == 'MEMBER' || data.role == 'ADMIN') &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('linkedMemberId' in data) || (data.linkedMemberId is string && data.linkedMemberId.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncDomain(data, groupId, domainId) {
+      return data.groupId is string && data.groupId == groupId &&
+             data.domainType is string && data.domainType == domainId &&
+             data.domainType in [
+               'members', 'funds', 'investments', 'cash', 'expenses', 'notices', 'documents', 'audit_logs',
+               'lv_caretakers', 'lv_animals', 'lv_agreements', 'lv_health', 'lv_expenses', 'lv_sales', 'lv_distributions', 'lv_history',
+               'pd_runs', 'pd_statements', 'pd_payments', 'pd_group_ledger', 'pd_welfare_ledger',
+               'pd_periods', 'pd_ledger', 'pd_approvals'
+             ] &&
+             data.records is map && data.records.size() <= 500 &&
+             data.syncTimestamp is int && data.syncTimestamp >= 0 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDocFile(data, groupId, docCode) {
+      return data.groupId is string && data.groupId == groupId &&
+             data.documentCode is string && data.documentCode == docCode &&
+             data.pdfBase64 is string && data.pdfBase64.size() <= 900000 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPresenceDoc(data, memberId) {
+      return data.keys().hasAll([
+               'memberId', 'firebaseUid', 'memberName', 'role', 'isOnline',
+               'lastSeenMillis', 'typingInConversationId', 'activeCallId',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'memberId', 'firebaseUid', 'memberName', 'role', 'isOnline',
+               'lastSeenMillis', 'typingInConversationId', 'activeCallId',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.memberId is string && data.memberId == memberId &&
+             data.firebaseUid is string && data.firebaseUid.size() >= 1 && data.firebaseUid.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 32 &&
+             data.isOnline is bool &&
+             data.lastSeenMillis is int && data.lastSeenMillis >= 0 &&
+             data.typingInConversationId is string && data.typingInConversationId.size() <= 128 &&
+             data.activeCallId is string && data.activeCallId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversationDoc(data, conversationId) {
+      return data.keys().hasAll([
+               'conversationId', 'title', 'isGroup', 'participantMemberIds',
+               'participantUids', 'adminMemberId', 'createdByUid',
+               'lastMessageText', 'lastMessageTime', 'isDeleted', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'conversationId', 'title', 'isGroup', 'participantMemberIds',
+               'participantUids', 'adminMemberId', 'createdByUid',
+               'lastMessageText', 'lastMessageTime', 'isDeleted', 'createdAt', 'updatedAt'
+             ]) &&
+             data.conversationId is string && data.conversationId == conversationId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.isGroup is bool &&
+             data.participantMemberIds is list && data.participantMemberIds.size() >= 1 && data.participantMemberIds.size() <= 50 &&
+             data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 &&
+             data.adminMemberId is string && data.adminMemberId.size() >= 1 && data.adminMemberId.size() <= 32 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.lastMessageText is string && data.lastMessageText.size() <= 1000 &&
+             data.lastMessageTime is int && data.lastMessageTime >= 0 &&
+             data.isDeleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data, conversationId, messageId) {
+      return data.keys().hasAll([
+               'messageId', 'conversationId', 'participantUids', 'participantMemberIds',
+               'senderId', 'senderUid', 'senderName', 'text',
+               'attachmentType', 'attachmentName', 'attachmentUri',
+               'replyToMessageId', 'replyToText', 'forwardedFrom',
+               'deliveredToMemberIds', 'seenByMemberIds',
+               'isEdited', 'isDeleted', 'clientTimestamp', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'messageId', 'conversationId', 'participantUids', 'participantMemberIds',
+               'senderId', 'senderUid', 'senderName', 'text',
+               'attachmentType', 'attachmentName', 'attachmentUri',
+               'replyToMessageId', 'replyToText', 'forwardedFrom',
+               'deliveredToMemberIds', 'seenByMemberIds',
+               'isEdited', 'isDeleted', 'clientTimestamp', 'createdAt', 'updatedAt'
+             ]) &&
+             data.messageId is string && data.messageId == messageId &&
+             data.conversationId is string && data.conversationId == conversationId &&
+             data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 &&
+             data.participantMemberIds is list && data.participantMemberIds.size() >= 1 && data.participantMemberIds.size() <= 50 &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 32 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.text is string && data.text.size() <= 4000 &&
+             data.attachmentType in ['NONE', 'IMAGE', 'PDF', 'VOICE'] &&
+             data.attachmentName is string && data.attachmentName.size() <= 200 &&
+             data.attachmentUri is string && data.attachmentUri.size() <= 750000 &&
+             data.replyToMessageId is string && data.replyToMessageId.size() <= 128 &&
+             data.replyToText is string && data.replyToText.size() <= 300 &&
+             data.forwardedFrom is string && data.forwardedFrom.size() <= 120 &&
+             data.deliveredToMemberIds is list && data.deliveredToMemberIds.size() <= 50 &&
+             data.seenByMemberIds is list && data.seenByMemberIds.size() <= 50 &&
+             data.isEdited is bool &&
+             data.isDeleted is bool &&
+             data.clientTimestamp is int && data.clientTimestamp >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCallDoc(data, callId) {
+      return data.keys().hasAll([
+               'callId', 'callerMemberId', 'callerUid', 'callerName',
+               'receiverMemberId', 'receiverUid', 'receiverName',
+               'participantUids', 'callType', 'state',
+               'sdpOffer', 'sdpAnswer', 'startedAtMillis', 'connectedAtMillis',
+               'endedAtMillis', 'durationSeconds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'callId', 'callerMemberId', 'callerUid', 'callerName',
+               'receiverMemberId', 'receiverUid', 'receiverName',
+               'participantUids', 'participantMemberIds', 'callType', 'state',
+               'sdpOffer', 'sdpAnswer', 'startedAtMillis', 'connectedAtMillis',
+               'endedAtMillis', 'durationSeconds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.callId is string && data.callId == callId &&
+             data.callerMemberId is string && data.callerMemberId.size() >= 1 && data.callerMemberId.size() <= 32 &&
+             data.callerUid is string && data.callerUid.size() >= 1 && data.callerUid.size() <= 128 &&
+             data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 100 &&
+             data.receiverMemberId is string && data.receiverMemberId.size() >= 1 && data.receiverMemberId.size() <= 32 &&
+             data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128 &&
+             data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 100 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             (!('participantMemberIds' in data) || (data.participantMemberIds is list && data.participantMemberIds.size() == 2)) &&
+             data.callType in ['AUDIO', 'VIDEO'] &&
+             data.state in ['CALLING', 'RINGING', 'ACCEPTED', 'REJECTED', 'MISSED', 'ENDED', 'FAILED'] &&
+             data.sdpOffer is string && data.sdpOffer.size() <= 40000 &&
+             data.sdpAnswer is string && data.sdpAnswer.size() <= 40000 &&
+             data.startedAtMillis is int && data.startedAtMillis >= 0 &&
+             data.connectedAtMillis is int && data.connectedAtMillis >= 0 &&
+             data.endedAtMillis is int && data.endedAtMillis >= 0 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIceCandidate(data) {
+      return data.keys().hasAll(['candidate', 'sdpMid', 'sdpMLineIndex', 'senderUid', 'participantUids', 'createdAt']) &&
+             data.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'senderUid', 'participantUids', 'createdAt']) &&
+             data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 2048 &&
+             data.sdpMid is string && data.sdpMid.size() <= 64 &&
+             data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMeetingDoc(data, meetingId) {
+      return data.keys().hasAll([
+               'meetingId', 'title', 'agenda', 'organizerId', 'organizerUid',
+               'organizerName', 'password', 'isInstant', 'scheduledStartTime',
+               'durationMinutes', 'status', 'coHostMemberIds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'meetingId', 'title', 'agenda', 'organizerId', 'organizerUid',
+               'organizerName', 'password', 'isInstant', 'scheduledStartTime',
+               'durationMinutes', 'status', 'coHostMemberIds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.meetingId is string && data.meetingId == meetingId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.agenda is string && data.agenda.size() <= 1000 &&
+             data.organizerId is string && data.organizerId.size() >= 1 && data.organizerId.size() <= 32 &&
+             data.organizerUid is string && data.organizerUid.size() >= 1 && data.organizerUid.size() <= 128 &&
+             data.organizerName is string && data.organizerName.size() >= 1 && data.organizerName.size() <= 100 &&
+             data.password is string && data.password.size() <= 64 &&
+             data.isInstant is bool &&
+             data.scheduledStartTime is int && data.scheduledStartTime >= 0 &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 720 &&
+             data.status in ['UPCOMING', 'ONGOING', 'COMPLETED', 'CANCELLED'] &&
+             data.coHostMemberIds is list && data.coHostMemberIds.size() <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMeetingParticipant(data, memberId) {
+      return data.keys().hasAll([
+               'memberId', 'uid', 'memberName', 'role', 'audioMuted',
+               'videoEnabled', 'mutedByHost', 'cameraDisabledByHost',
+               'isActiveInRoom', 'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'memberId', 'uid', 'memberName', 'role', 'audioMuted',
+               'videoEnabled', 'mutedByHost', 'cameraDisabledByHost',
+               'isActiveInRoom', 'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.memberId is string && data.memberId == memberId &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+             data.role in ['HOST', 'CO_HOST', 'PARTICIPANT'] &&
+             data.audioMuted is bool &&
+             data.videoEnabled is bool &&
+             data.mutedByHost is bool &&
+             data.cameraDisabledByHost is bool &&
+             data.isActiveInRoom is bool &&
+             data.joinedAtMillis is int && data.joinedAtMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMeetingSignal(data) {
+      return data.keys().hasAll([
+               'fromUid', 'fromMemberId', 'toUid', 'toMemberId',
+               'signalType', 'sdpOrCandidate', 'sdpMid', 'sdpMLineIndex', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'fromUid', 'fromMemberId', 'toUid', 'toMemberId',
+               'signalType', 'sdpOrCandidate', 'sdpMid', 'sdpMLineIndex', 'createdAt'
+             ]) &&
+             data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.fromMemberId is string && data.fromMemberId.size() >= 1 && data.fromMemberId.size() <= 32 &&
+             data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+             data.toMemberId is string && data.toMemberId.size() >= 1 && data.toMemberId.size() <= 32 &&
+             data.signalType in ['OFFER', 'ANSWER', 'ICE'] &&
+             data.sdpOrCandidate is string && data.sdpOrCandidate.size() >= 1 && data.sdpOrCandidate.size() <= 40000 &&
+             data.sdpMid is string && data.sdpMid.size() <= 64 &&
+             data.sdpMLineIndex is int &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMeetingAttendance(data) {
+      return data.keys().hasAll([
+               'memberId', 'uid', 'memberName', 'joinedAtMillis',
+               'leftAtMillis', 'attendedDurationSeconds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'memberId', 'uid', 'memberName', 'joinedAtMillis',
+               'leftAtMillis', 'attendedDurationSeconds', 'createdAt', 'updatedAt'
+             ]) &&
+             data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 32 &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+             data.joinedAtMillis is int && data.joinedAtMillis >= 0 &&
+             data.leftAtMillis is int && data.leftAtMillis >= 0 &&
+             data.attendedDurationSeconds is int && data.attendedDurationSeconds >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommNotification(data, notificationId) {
+      return data.keys().hasAll([
+               'notificationId', 'recipientMemberId', 'recipientUid',
+               'senderMemberId', 'senderUid', 'title', 'message',
+               'type', 'referenceId', 'isRead', 'clientTimestamp', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'notificationId', 'recipientMemberId', 'recipientUid',
+               'senderMemberId', 'senderUid', 'title', 'message',
+               'type', 'referenceId', 'isRead', 'clientTimestamp', 'createdAt', 'updatedAt'
+             ]) &&
+             data.notificationId is string && data.notificationId == notificationId &&
+             data.recipientMemberId is string && data.recipientMemberId.size() >= 1 && data.recipientMemberId.size() <= 32 &&
+             data.recipientUid is string && data.recipientUid.size() <= 128 &&
+             data.senderMemberId is string && data.senderMemberId.size() >= 1 && data.senderMemberId.size() <= 32 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 40 &&
+             data.referenceId is string && data.referenceId.size() <= 128 &&
+             data.isRead is bool &&
+             data.clientTimestamp is int && data.clientTimestamp >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isMeetingHostOrAdmin(groupId, meetingId) {
+      let mtgRef = /databases/$(database)/documents/groups/$(groupId)/meetings/$(meetingId);
+      return isGroupAdmin(groupId) ||
+             (
+               exists(mtgRef) &&
+               (
+                 get(mtgRef).data.organizerUid == request.auth.uid ||
+                 (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in get(mtgRef).data.coHostMemberIds)
+               )
+             );
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'linkedMemberId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // 2. Explicit Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isBootstrappedAdmin() &&
+                       isValidId(adminUid) &&
+                       incoming().adminUid == adminUid &&
+                       incoming().grantedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'grantedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'email', 'grantedByUid', 'createdAt', 'updatedAt']) &&
+                       isValidAdminEntry(incoming());
+
+      allow update: if isBootstrappedAdmin() &&
+                       isValidId(adminUid) &&
+                       isValidAdminEntry(incoming()) &&
+                       incoming().adminUid == existing().adminUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'grantedByUid', 'updatedAt']);
+
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+
+    // 3. Shared RSG Group Workspace (Point get() access for members; no public list scraping)
+    match /groups/{groupId} {
+      allow get: if isSignedIn() &&
+                    isValidId(groupId) &&
+                    (isAdmin() || resource.data.ownerId == request.auth.uid || isGroupMember(groupId));
+
+      allow list: if isBootstrappedAdmin() ||
+                     (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'groupName', 'joinCode', 'syncTimestamp', 'updatedByUid', 'sharedSettings', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'groupName', 'joinCode', 'syncTimestamp', 'updatedByUid', 'sharedSettings', 'createdAt', 'updatedAt']) &&
+                       isValidGroupWorkspace(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       isValidGroupWorkspace(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       isGroupAdmin(groupId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'joinCode', 'syncTimestamp', 'updatedByUid', 'sharedSettings', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(groupId) && (isBootstrappedAdmin() || existing().ownerId == request.auth.uid);
+
+      // 3a. Workspace Memberships
+      match /memberships/{memberUid} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(memberUid) &&
+                      (request.auth.uid == memberUid || isGroupAdmin(groupId));
+
+        allow list: if isGroupAdmin(groupId) ||
+                       (isSignedIn() && resource.data.userId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(memberUid) &&
+                         request.auth.uid == memberUid &&
+                         incoming().keys().hasAll(['userId', 'groupId', 'joinCode', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'groupId', 'joinCode', 'role', 'displayName', 'email', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
+                         isValidGroupMembership(incoming(), groupId, memberUid) &&
+                         exists(/databases/$(database)/documents/groups/$(groupId)) &&
+                         get(/databases/$(database)/documents/groups/$(groupId)).data.joinCode == incoming().joinCode &&
+                         (incoming().role == 'MEMBER' || isAdmin() || isGroupOwner(groupId));
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(memberUid) &&
+                         isValidGroupMembership(incoming(), groupId, memberUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().groupId == existing().groupId &&
+                         incoming().joinCode == existing().joinCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             isGroupAdmin(groupId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'email', 'linkedMemberId', 'updatedAt'])
+                           ) || (
+                             request.auth.uid == memberUid &&
+                             incoming().role == existing().role &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'linkedMemberId', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(memberUid) &&
+                         (request.auth.uid == memberUid || isGroupAdmin(groupId));
+      }
+
+      // 3b. Domain-Partitioned Real-Time Sync State
+      match /sync_state/{domainId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(domainId) &&
+                      (isAdmin() || isGroupOwner(groupId) || isGroupMember(groupId));
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(domainId) &&
+                         incoming().updatedByUid == request.auth.uid &&
+                         incoming().keys().hasAll(['groupId', 'domainType', 'records', 'syncTimestamp', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['groupId', 'domainType', 'records', 'syncTimestamp', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                         isValidSyncDomain(incoming(), groupId, domainId) &&
+                         isGroupAdmin(groupId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(domainId) &&
+                         isValidSyncDomain(incoming(), groupId, domainId) &&
+                         incoming().groupId == existing().groupId &&
+                         incoming().domainType == existing().domainType &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedByUid == request.auth.uid &&
+                         (isGroupAdmin(groupId) || isSelfMemberProfileUpdate(groupId, domainId)) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['records', 'syncTimestamp', 'updatedByUid', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(domainId) && isGroupAdmin(groupId);
+      }
+
+      // 3c. Group Document PDF Payloads
+      match /doc_files/{docCode} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(docCode) &&
+                      (isAdmin() || isGroupOwner(groupId) || isGroupMember(groupId));
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(docCode) &&
+                         incoming().updatedByUid == request.auth.uid &&
+                         incoming().keys().hasAll(['groupId', 'documentCode', 'pdfBase64', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['groupId', 'documentCode', 'pdfBase64', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                         isValidDocFile(incoming(), groupId, docCode) &&
+                         isGroupAdmin(groupId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(docCode) &&
+                         isValidDocFile(incoming(), groupId, docCode) &&
+                         incoming().groupId == existing().groupId &&
+                         incoming().documentCode == existing().documentCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedByUid == request.auth.uid &&
+                         isGroupAdmin(groupId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pdfBase64', 'updatedByUid', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(docCode) && isGroupAdmin(groupId);
+      }
+
+      // 3d. Member Online/Offline Presence & Typing Directory
+      match /presence/{memberId} {
+        allow get, list: if isSignedIn() && isValidId(groupId) && isGroupMember(groupId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(memberId) &&
+                         isGroupMember(groupId) &&
+                         incoming().firebaseUid == request.auth.uid &&
+                         (!hasLinkedMemberId(groupId) || myLinkedMemberId(groupId) == memberId) &&
+                         isValidPresenceDoc(incoming(), memberId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(memberId) &&
+                         isGroupMember(groupId) &&
+                         isValidPresenceDoc(incoming(), memberId) &&
+                         incoming().memberId == existing().memberId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().firebaseUid == request.auth.uid &&
+                         (!hasLinkedMemberId(groupId) || myLinkedMemberId(groupId) == memberId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'firebaseUid', 'memberName', 'role', 'isOnline',
+                           'lastSeenMillis', 'typingInConversationId', 'activeCallId', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isGroupAdmin(groupId);
+      }
+
+      // 3e. Real-Time Conversations & Messages
+      match /conversations/{conversationId} {
+        allow get: if isSignedIn() &&
+                      isValidId(groupId) &&
+                      isValidId(conversationId) &&
+                      isGroupMember(groupId) &&
+                      (
+                        resource == null ||
+                        request.auth.uid in resource.data.participantUids ||
+                        (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in resource.data.participantMemberIds) ||
+                        isGroupAdmin(groupId)
+                      );
+
+        allow list: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       isGroupMember(groupId) &&
+                       (
+                         request.auth.uid in resource.data.participantUids ||
+                         (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in resource.data.participantMemberIds)
+                       );
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(conversationId) &&
+                         isGroupMember(groupId) &&
+                         incoming().createdByUid == request.auth.uid &&
+                         (request.auth.uid in incoming().participantUids) &&
+                         isValidConversationDoc(incoming(), conversationId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(conversationId) &&
+                         isGroupMember(groupId) &&
+                         isValidConversationDoc(incoming(), conversationId) &&
+                         incoming().conversationId == existing().conversationId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           request.auth.uid in existing().participantUids ||
+                           (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in existing().participantMemberIds)
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'participantUids', 'participantMemberIds',
+                           'lastMessageText', 'lastMessageTime', 'isDeleted', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow get: if isSignedIn() &&
+                        isValidId(groupId) &&
+                        isValidId(conversationId) &&
+                        isGroupMember(groupId) &&
+                        (
+                          resource == null ||
+                          request.auth.uid in resource.data.participantUids ||
+                          (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in resource.data.participantMemberIds)
+                        );
+
+          allow list: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(conversationId) &&
+                         isGroupMember(groupId) &&
+                         (
+                           request.auth.uid in resource.data.participantUids ||
+                           (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in resource.data.participantMemberIds)
+                         );
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           isGroupMember(groupId) &&
+                           incoming().senderUid == request.auth.uid &&
+                           (request.auth.uid in incoming().participantUids) &&
+                           isValidChatMessage(incoming(), conversationId, messageId);
+
+          allow update: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           isGroupMember(groupId) &&
+                           isValidChatMessage(incoming(), conversationId, messageId) &&
+                           incoming().messageId == existing().messageId &&
+                           incoming().conversationId == existing().conversationId &&
+                           incoming().senderUid == existing().senderUid &&
+                           incoming().senderId == existing().senderId &&
+                           incoming().createdAt == existing().createdAt &&
+                           (
+                             (
+                               request.auth.uid == existing().senderUid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'text', 'isEdited', 'isDeleted', 'participantUids',
+                                 'deliveredToMemberIds', 'seenByMemberIds', 'updatedAt'
+                               ])
+                             ) || (
+                               (
+                                 request.auth.uid in existing().participantUids ||
+                                 (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in existing().participantMemberIds)
+                               ) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'deliveredToMemberIds', 'seenByMemberIds', 'updatedAt'
+                               ])
+                             ) || (
+                               isGroupAdmin(groupId) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'isDeleted', 'updatedAt'
+                               ])
+                             )
+                           );
+
+          allow delete: if false;
+        }
+      }
+
+      // 3f. WebRTC 1-on-1 Audio & Video Calls + ICE Candidates
+      match /calls/{callId} {
+        allow get: if isSignedIn() &&
+                      isValidId(groupId) &&
+                      isGroupMember(groupId) &&
+                      (
+                        resource == null ||
+                        request.auth.uid in resource.data.participantUids ||
+                        (
+                          hasLinkedMemberId(groupId) &&
+                          ('participantMemberIds' in resource.data) &&
+                          myLinkedMemberId(groupId) in resource.data.participantMemberIds
+                        )
+                      );
+
+        allow list: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       isGroupMember(groupId) &&
+                       (
+                         request.auth.uid in resource.data.participantUids ||
+                         (
+                           hasLinkedMemberId(groupId) &&
+                           ('participantMemberIds' in resource.data) &&
+                           myLinkedMemberId(groupId) in resource.data.participantMemberIds
+                         )
+                       );
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(callId) &&
+                         isGroupMember(groupId) &&
+                         incoming().callerUid == request.auth.uid &&
+                         (request.auth.uid in incoming().participantUids) &&
+                         (incoming().receiverUid in incoming().participantUids) &&
+                         isValidCallDoc(incoming(), callId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(callId) &&
+                         isGroupMember(groupId) &&
+                         isValidCallDoc(incoming(), callId) &&
+                         incoming().callId == existing().callId &&
+                         incoming().callerUid == existing().callerUid &&
+                         incoming().receiverUid == existing().receiverUid &&
+                         incoming().participantUids == existing().participantUids &&
+                         (!('participantMemberIds' in existing()) || incoming().participantMemberIds == existing().participantMemberIds) &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           request.auth.uid in existing().participantUids ||
+                           (
+                             hasLinkedMemberId(groupId) &&
+                             ('participantMemberIds' in existing()) &&
+                             myLinkedMemberId(groupId) in existing().participantMemberIds
+                           )
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'state', 'sdpOffer', 'sdpAnswer', 'connectedAtMillis',
+                           'endedAtMillis', 'durationSeconds', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+
+        match /offerCandidates/{candId} {
+          allow get: if isSignedIn() &&
+                        isValidId(groupId) &&
+                        isValidId(callId) &&
+                        isGroupMember(groupId) &&
+                        (resource == null || request.auth.uid in resource.data.participantUids);
+
+          allow list: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(callId) &&
+                         isGroupMember(groupId) &&
+                         (request.auth.uid in resource.data.participantUids);
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(callId) &&
+                           isValidId(candId) &&
+                           isGroupMember(groupId) &&
+                           incoming().senderUid == request.auth.uid &&
+                           (request.auth.uid in incoming().participantUids) &&
+                           isValidIceCandidate(incoming());
+
+          allow update, delete: if false;
+        }
+
+        match /answerCandidates/{candId} {
+          allow get: if isSignedIn() &&
+                        isValidId(groupId) &&
+                        isValidId(callId) &&
+                        isGroupMember(groupId) &&
+                        (resource == null || request.auth.uid in resource.data.participantUids);
+
+          allow list: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(callId) &&
+                         isGroupMember(groupId) &&
+                         (request.auth.uid in resource.data.participantUids);
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(callId) &&
+                           isValidId(candId) &&
+                           isGroupMember(groupId) &&
+                           incoming().senderUid == request.auth.uid &&
+                           (request.auth.uid in incoming().participantUids) &&
+                           isValidIceCandidate(incoming());
+
+          allow update, delete: if false;
+        }
+      }
+
+      // 3g. Group Video Meetings, Moderation, WebRTC Mesh Signals & Attendance
+      match /meetings/{meetingId} {
+        allow get, list: if isSignedIn() && isValidId(groupId) && isGroupMember(groupId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(meetingId) &&
+                         isGroupMember(groupId) &&
+                         incoming().organizerUid == request.auth.uid &&
+                         isValidMeetingDoc(incoming(), meetingId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(meetingId) &&
+                         isGroupMember(groupId) &&
+                         isValidMeetingDoc(incoming(), meetingId) &&
+                         incoming().meetingId == existing().meetingId &&
+                         incoming().organizerUid == existing().organizerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           request.auth.uid == existing().organizerUid ||
+                           isGroupAdmin(groupId) ||
+                           (hasLinkedMemberId(groupId) && myLinkedMemberId(groupId) in existing().coHostMemberIds)
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'agenda', 'password', 'scheduledStartTime',
+                           'durationMinutes', 'status', 'coHostMemberIds', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(groupId) && isGroupAdmin(groupId);
+
+        match /participants/{memberId} {
+          allow get, list: if isSignedIn() && isValidId(groupId) && isValidId(meetingId) && isGroupMember(groupId);
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isValidId(memberId) &&
+                           isGroupMember(groupId) &&
+                           incoming().uid == request.auth.uid &&
+                           (!hasLinkedMemberId(groupId) || myLinkedMemberId(groupId) == memberId) &&
+                           isValidMeetingParticipant(incoming(), memberId);
+
+          allow update: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isValidId(memberId) &&
+                           isGroupMember(groupId) &&
+                           isValidMeetingParticipant(incoming(), memberId) &&
+                           incoming().memberId == existing().memberId &&
+                           incoming().createdAt == existing().createdAt &&
+                           (
+                             (
+                               incoming().uid == request.auth.uid &&
+                               (!hasLinkedMemberId(groupId) || myLinkedMemberId(groupId) == memberId) &&
+                               incoming().mutedByHost == existing().mutedByHost &&
+                               incoming().cameraDisabledByHost == existing().cameraDisabledByHost
+                             ) || (
+                               isMeetingHostOrAdmin(groupId, meetingId) &&
+                               incoming().uid == existing().uid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'role', 'audioMuted', 'videoEnabled', 'mutedByHost',
+                                 'cameraDisabledByHost', 'isActiveInRoom', 'updatedAt'
+                               ])
+                             )
+                           );
+
+          allow delete: if isSignedIn() && isValidId(groupId) && isGroupMember(groupId) &&
+                           (resource.data.uid == request.auth.uid || isMeetingHostOrAdmin(groupId, meetingId));
+        }
+
+        match /signals/{signalId} {
+          allow get: if isSignedIn() &&
+                        isValidId(groupId) &&
+                        isValidId(meetingId) &&
+                        isGroupMember(groupId) &&
+                        (
+                          resource == null ||
+                          resource.data.toUid == request.auth.uid ||
+                          resource.data.fromUid == request.auth.uid ||
+                          (hasLinkedMemberId(groupId) && (resource.data.toMemberId == myLinkedMemberId(groupId) || resource.data.fromMemberId == myLinkedMemberId(groupId)))
+                        );
+
+          allow list: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(meetingId) &&
+                         isGroupMember(groupId) &&
+                         (
+                           resource.data.toUid == request.auth.uid ||
+                           resource.data.fromUid == request.auth.uid ||
+                           (hasLinkedMemberId(groupId) && (resource.data.toMemberId == myLinkedMemberId(groupId) || resource.data.fromMemberId == myLinkedMemberId(groupId)))
+                         );
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isValidId(signalId) &&
+                           isGroupMember(groupId) &&
+                           incoming().fromUid == request.auth.uid &&
+                           isValidMeetingSignal(incoming());
+
+          allow update: if false;
+
+          allow delete: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isGroupMember(groupId) &&
+                           (
+                             resource.data.toUid == request.auth.uid ||
+                             resource.data.fromUid == request.auth.uid ||
+                             (hasLinkedMemberId(groupId) && (resource.data.toMemberId == myLinkedMemberId(groupId) || resource.data.fromMemberId == myLinkedMemberId(groupId)))
+                           );
+        }
+
+        match /attendance/{attendanceId} {
+          allow get, list: if isSignedIn() && isValidId(groupId) && isValidId(meetingId) && isGroupMember(groupId);
+
+          allow create: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isValidId(attendanceId) &&
+                           isGroupMember(groupId) &&
+                           incoming().uid == request.auth.uid &&
+                           isValidMeetingAttendance(incoming());
+
+          allow update: if isSignedIn() &&
+                           isValidId(groupId) &&
+                           isValidId(meetingId) &&
+                           isValidId(attendanceId) &&
+                           isGroupMember(groupId) &&
+                           isValidMeetingAttendance(incoming()) &&
+                           incoming().uid == existing().uid &&
+                           incoming().uid == request.auth.uid &&
+                           incoming().memberId == existing().memberId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'leftAtMillis', 'attendedDurationSeconds', 'updatedAt'
+                           ]);
+
+          allow delete: if false;
+        }
+      }
+
+      // 3h. Real-Time Communication & Meeting Notifications
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() &&
+                      isValidId(groupId) &&
+                      isGroupMember(groupId) &&
+                      (
+                        resource == null ||
+                        resource.data.recipientUid == request.auth.uid ||
+                        resource.data.senderUid == request.auth.uid ||
+                        (hasLinkedMemberId(groupId) && resource.data.recipientMemberId == myLinkedMemberId(groupId)) ||
+                        isGroupAdmin(groupId)
+                      );
+
+        allow list: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       isGroupMember(groupId) &&
+                       (
+                         resource.data.recipientUid == request.auth.uid ||
+                         resource.data.senderUid == request.auth.uid ||
+                         (hasLinkedMemberId(groupId) && resource.data.recipientMemberId == myLinkedMemberId(groupId)) ||
+                         isGroupAdmin(groupId)
+                       );
+
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(notificationId) &&
+                         isGroupMember(groupId) &&
+                         incoming().senderUid == request.auth.uid &&
+                         isValidCommNotification(incoming(), notificationId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(notificationId) &&
+                         isGroupMember(groupId) &&
+                         (
+                           resource.data.recipientUid == request.auth.uid ||
+                           (hasLinkedMemberId(groupId) && resource.data.recipientMemberId == myLinkedMemberId(groupId))
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']) &&
+                         incoming().isRead is bool &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time;
+
+        allow delete: if isSignedIn() && isValidId(groupId) &&
+                         (resource.data.recipientUid == request.auth.uid || isGroupAdmin(groupId));
+      }
+    }
+  }
+}

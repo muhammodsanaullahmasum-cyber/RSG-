@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="1000">
+
+    <!-- Clean White Background -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0h1000v1000h-1000z" />
+
+    <!-- Upper Star: Right Facet of Top Point -->
+    <path
+        android:pathData="M508,125 L601,358 L548,384 L508,250 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="508"
+                android:startY="125"
+                android:endX="585"
+                android:endY="384"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#00441F" />
+                <item android:offset="1.0" android:color="#006E36" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Star: Left Facet of Top Point -->
+    <path
+        android:pathData="M508,125 L411,355 L444,396 L508,250 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="508"
+                android:startY="125"
+                android:endX="425"
+                android:endY="396"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#005A2B" />
+                <item android:offset="0.6" android:color="#007A3D" />
+                <item android:offset="1.0" android:color="#005227" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Star: Top Facet of Left Horizontal Arm -->
+    <path
+        android:pathData="M164,355 L411,355 L444,396 L328,396 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="164"
+                android:startY="355"
+                android:endX="444"
+                android:endY="396"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#003D1C" />
+                <item android:offset="0.7" android:color="#006834" />
+                <item android:offset="1.0" android:color="#007A3D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Golden Rising Swoosh Arc (Bottom-Left to Top-Right Tip) -->
+    <path
+        android:pathData="M210,868 C102,825 68,720 112,612 C156,504 295,432 480,350 C645,276 785,208 900,152 C795,248 655,358 492,455 C325,554 198,632 154,724 C126,782 148,838 210,868 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="110"
+                android:startY="820"
+                android:endX="900"
+                android:endY="152"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#F59E0B" />
+                <item android:offset="0.45" android:color="#FFB800" />
+                <item android:offset="1.0" android:color="#FACC15" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Star: Lower Facet of Left Arm & Left Inner Fold (Overlaps Gold Swoosh on Left) -->
+    <path
+        android:pathData="M164,355 L328,396 L402,446 L388,502 L324,535 L342,480 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="164"
+                android:startY="355"
+                android:endX="395"
+                android:endY="520"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#003819" />
+                <item android:offset="0.55" android:color="#005E2E" />
+                <item android:offset="1.0" android:color="#00783B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Parallel Dark-Emerald Green Rising Swoosh -->
+    <path
+        android:pathData="M210,718 C295,606 465,482 766,318 C618,446 435,568 210,718 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="210"
+                android:startY="718"
+                android:endX="766"
+                android:endY="318"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#003B1C" />
+                <item android:offset="0.5" android:color="#005E2D" />
+                <item android:offset="1.0" android:color="#007A3D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-Right Star Point: Outer Right Bevel -->
+    <path
+        android:pathData="M632,464 L734,715 L635,574 L602,488 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="602"
+                android:startY="464"
+                android:endX="734"
+                android:endY="715"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#006E36" />
+                <item android:offset="1.0" android:color="#00381A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-Right Star Point: Inner Bottom Bevel -->
+    <path
+        android:pathData="M502,536 L544,505 L635,574 L734,715 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="502"
+                android:startY="505"
+                android:endX="734"
+                android:endY="715"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#005227" />
+                <item android:offset="0.5" android:color="#00753A" />
+                <item android:offset="1.0" android:color="#003B1B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- BOLD GEOMETRIC "R" -->
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M232,720 L368,720 C398,720 414,736 414,764 C414,788 400,803 376,808 L418,870 L356,870 L322,812 L288,812 L288,870 L232,870 Z M288,752 L288,782 L352,782 C362,782 366,776 366,767 C366,758 362,752 352,752 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="320"
+                android:startY="720"
+                android:endX="320"
+                android:endY="870"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#006E36" />
+                <item android:offset="1.0" android:color="#003016" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- BOLD GEOMETRIC "S" -->
+    <path
+        android:pathData="M424,824 L478,824 C480,836 490,840 518,840 C542,840 550,835 550,826 C550,817 540,814 502,811 C446,807 426,794 426,764 C426,734 452,720 512,720 C572,720 596,734 600,764 L546,764 C544,753 534,749 510,749 C488,749 480,753 480,761 C480,769 488,772 526,775 C582,779 604,792 604,823 C604,856 578,870 514,870 C448,870 426,855 424,824 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="514"
+                android:startY="720"
+                android:endX="514"
+                android:endY="870"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#006E36" />
+                <item android:offset="1.0" android:color="#003016" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- BOLD GEOMETRIC "G" -->
+    <path
+        android:pathData="M714,788 L812,788 L812,826 C812,854 786,870 714,870 C642,870 614,850 614,795 C614,740 642,720 714,720 C780,720 808,735 811,768 L755,768 C752,755 738,750 714,750 C680,750 670,764 670,795 C670,826 680,840 714,840 C744,840 758,834 758,818 L714,818 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="714"
+                android:startY="720"
+                android:endX="714"
+                android:endY="870"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#006E36" />
+                <item android:offset="1.0" android:color="#003016" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
